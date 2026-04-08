@@ -6,57 +6,47 @@
 #          DATE: 2018-05-25 12:19:12 CEST
 #====================================================
 
-import os
+import argparse, errno, logging, os
 import common, blockimgdiff, images, sparse_img
 
-def main(INPUT_IMAGE, OUTDIR, CACHE_SIZE, BLOCK_MAP_FILE):
-    __version__ = '2.0'
+__version__ = "2.0"
 
-    print('img2sdat binary - version: %s\n' % __version__)
-        
-    if not os.path.isdir(OUTDIR):
-        os.makedirs(OUTDIR)
+logging.basicConfig(level=logging.DEBUG, format='%(levelname)s: %(message)s')
+logger = logging.getLogger(__name__)
 
-    OUTDIR = OUTDIR + '/' + os.path.splitext(os.path.basename(INPUT_IMAGE))[0]
+def main(tgt_image, out_dir, cache_size, block_map_file):
+    if not os.path.exists(tgt_image):
+        raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), tgt_image)
 
-    common.OPTIONS.cache_size = CACHE_SIZE
+    if not os.path.isdir(out_dir):
+        os.makedirs(out_dir)
 
-    # Get image
-    if common.IsSparseImage(INPUT_IMAGE):
-        image = sparse_img.SparseImage(INPUT_IMAGE, BLOCK_MAP_FILE, clobbered_blocks='0')
+    out_prefix = out_dir + '/' + os.path.splitext(os.path.basename(tgt_image))[0]
+
+    common.OPTIONS.cache_size = cache_size
+
+    if common.IsSparseImage(tgt_image):
+        image = sparse_img.SparseImage(tgt_image, block_map_file, clobbered_blocks='0')
     else:
-        image = images.FileImage(INPUT_IMAGE)
+        image = images.FileImage(tgt_image)
 
-    # Generate output files
     b = blockimgdiff.BlockImageDiff(image, version=4, disable_imgdiff=True)
-    b.Compute(OUTDIR)
+    b.Compute(out_prefix)
 
-    print('Done! Output directory: %s' % os.path.dirname(OUTDIR))
-    return
+    common.Cleanup()
+
+    logger.debug('Done! Output directory: %s' % os.path.dirname(out_prefix))
 
 if __name__ == '__main__':
-    import argparse
+    parser = argparse.ArgumentParser(description='A tool to convert partition images into Android data images.')
 
-    parser = argparse.ArgumentParser(description='Visit xda thread for more information.')
-    parser.add_argument('image', help='input partition image')
-    parser.add_argument('-B', '--block-list-file', help='block map file')
-    parser.add_argument('-c', '--cache-size', help='cache partition size')
-    parser.add_argument('-o', '--outdir', help='output directory (current directory by default)')
+    parser.add_argument('tgt_image', metavar='TARGET_IMAGE', help='target partition image')
+    parser.add_argument('-B', '--block-list-file', metavar='FILE', help='block map file for the target image')
+    parser.add_argument('-c', '--cache-size', type=int, metavar='BYTES', default=16 * 1024, help='cache partition size')
+    parser.add_argument('-o', '--outdir', metavar='DIR', default=os.path.curdir, help='output directory (default: current directory)')
 
     args = parser.parse_args()
 
-    INPUT_IMAGE = args.image
+    logger.debug(f'img2sdat binary - version: {__version__}')
 
-    if args.outdir:
-        OUTDIR = args.outdir
-    else:
-        OUTDIR = '.'
-
-    if args.cache_size:
-        CACHE_SIZE = int(args.cache_size)
-    else:
-        CACHE_SIZE = 4 * 4096
-
-    BLOCK_MAP_FILE = args.block_list_file
-
-    main(INPUT_IMAGE, OUTDIR, CACHE_SIZE, BLOCK_MAP_FILE)
+    main(args.tgt_image, args.outdir, args.cache_size, args.block_list_file)
