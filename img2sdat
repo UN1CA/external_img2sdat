@@ -6,47 +6,84 @@
 #          DATE: 2018-05-25 12:19:12 CEST
 #====================================================
 
-import argparse, errno, logging, os
+import argparse
+import errno
+import logging
+import os
+from pathlib import Path
+
 import common, blockimgdiff, images, sparse_img
 
-__version__ = "2.0"
+__version__ = "3.0"
 
 logging.basicConfig(level=logging.DEBUG, format='%(levelname)s: %(message)s')
 logger = logging.getLogger(__name__)
 
-def main(tgt_image, out_dir, cache_size, block_map_file):
-    if not os.path.exists(tgt_image):
-        raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), tgt_image)
+def main(tgt_image, src_image, out_dir, cache_size, tgt_block_map, src_block_map):
+    if not tgt_image.is_file():
+        raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(tgt_image))
 
-    if not os.path.isdir(out_dir):
-        os.makedirs(out_dir)
+    if src_image:
+        if not src_image.is_file():
+            raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(src_image))
+        if not tgt_block_map.is_file():
+            raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(tgt_block_map))
+        if not src_block_map.is_file():
+            raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(src_block_map))
 
-    out_prefix = out_dir + '/' + os.path.splitext(os.path.basename(tgt_image))[0]
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     common.OPTIONS.cache_size = cache_size
 
-    if common.IsSparseImage(tgt_image):
-        image = sparse_img.SparseImage(tgt_image, block_map_file, clobbered_blocks='0')
+    if common.IsSparseImage(str(tgt_image)):
+        block_map_str = str(tgt_block_map) if tgt_block_map else None
+        tgt_img = sparse_img.SparseImage(str(tgt_image), block_map_str, clobbered_blocks='0')
     else:
-        image = images.FileImage(tgt_image)
+        tgt_img = images.FileImage(str(tgt_image))
 
-    b = blockimgdiff.BlockImageDiff(image, version=4, disable_imgdiff=True)
-    b.Compute(out_prefix)
+    if src_image:
+        if common.IsSparseImage(str(src_image)):
+            block_map_str = str(src_block_map) if src_block_map else None
+            src_img = sparse_img.SparseImage(str(src_image), block_map_str, clobbered_blocks='0')
+        else:
+            src_img = images.FileImage(str(src_image))
+    else:
+        src_img = None
+
+    b = blockimgdiff.BlockImageDiff(tgt_img, src=src_img, version=4, disable_imgdiff=True)
+    b.Compute(str(out_dir / tgt_image.stem))
+
+    if src_image:
+        (out_dir / f"{tgt_image.stem}.touched_src_ranges").write_text(b.touched_src_ranges.to_string_raw())
+        (out_dir / f"{tgt_image.stem}.touched_src_sha1").write_text(b.touched_src_sha1)
 
     common.Cleanup()
 
-    logger.debug('Done! Output directory: %s' % os.path.dirname(out_prefix))
-
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='A tool to convert partition images into Android data images.')
+    parser = argparse.ArgumentParser(description='A tool to convert filesystem images into Android data images.')
 
-    parser.add_argument('tgt_image', metavar='TARGET_IMAGE', help='target partition image')
-    parser.add_argument('-B', '--block-list-file', metavar='FILE', help='block map file for the target image')
-    parser.add_argument('-c', '--cache-size', type=int, metavar='BYTES', default=16 * 1024, help='cache partition size')
-    parser.add_argument('-o', '--outdir', metavar='DIR', default=os.path.curdir, help='output directory (default: current directory)')
+    parser.add_argument('tgt_image', type=Path, metavar='TARGET_IMAGE', help='target partition image')
+    parser.add_argument('-s', '--src-image', type=Path, metavar='SOURCE_IMAGE', help='source partition image')
+    parser.add_argument('-B', '--tgt-block-map', type=Path, metavar='FILE', help='block map file for the target image')
+    parser.add_argument('--src-block-map', type=Path, metavar='FILE', help='block map file for the source image')
+    parser.add_argument('-c', '--cache-size', type=int, metavar='BYTES', help='cache partition size')
+    parser.add_argument('-o', '--outdir', type=Path, metavar='DIR', default=Path('.'), help='output directory (default: current directory)')
 
     args = parser.parse_args()
 
+    if args.src_image:
+        if args.cache_size is None:
+            parser.error('Cache partition size is required for generating incremental diff file')
+        if args.tgt_block_map is None:
+            parser.error('Target image block map file is required for generating incremental diff file')
+        if args.src_block_map is None:
+            parser.error('Source image block map file is required for generating incremental diff file')
+    else:
+        if args.cache_size is None:
+            args.cache_size = 16 * 1024
+
     logger.debug(f'img2sdat binary - version: {__version__}')
 
-    main(args.tgt_image, args.outdir, args.cache_size, args.block_list_file)
+    main(args.tgt_image, args.src_image, args.outdir, args.cache_size, args.tgt_block_map, args.src_block_map)
+
+    logger.debug(f'Done! Output directory: {args.outdir}')

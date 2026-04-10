@@ -6,12 +6,25 @@ This binary requires Python 3 or newer installed on your system.
 
 ## Usage
 ```
-img2sdat.py <partition_img> [-o outdir]
+$ ./img2sdat -h
+usage: img2sdat [-h] [-s SOURCE_IMAGE] [-B FILE] [--src-block-map FILE] [-c BYTES] [-o DIR] TARGET_IMAGE
+
+A tool to convert filesystem images into Android data images.
+
+positional arguments:
+  TARGET_IMAGE          target partition image
+
+options:
+  -h, --help            show this help message and exit
+  -s, --src-image SOURCE_IMAGE
+                        source partition image
+  -B, --tgt-block-map FILE
+                        block map file for the target image
+  --src-block-map FILE  block map file for the source image
+  -c, --cache-size BYTES
+                        cache partition size
+  -o, --outdir DIR      output directory (default: current directory)
 ```
-- `<partition_img>` = input partition image
-- `[-B map_file]` = block map file
-- `[-c size]` = cache partition size
-- `[-o outdir]` = output directory (current directory by default)
 
 ## Example
 This is a simple example on a Linux system:
